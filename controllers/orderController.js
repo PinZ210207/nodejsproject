@@ -7,7 +7,6 @@ import { httpError, pick, parseSort } from '../utils/http.js';
 const FINAL_STATUSES = ['delivered', 'cancelled'];
 const isFinal = (status) => FINAL_STATUSES.includes(status);
 
-// A driver is free again once their order is finished or deleted
 const releaseDriver = async (driverId) => {
   if (driverId) await Driver.findByIdAndUpdate(driverId, { isAvailable: true });
 };
@@ -18,8 +17,7 @@ const findOrderOr404 = async (id) => {
   return order;
 };
 
-// POST /api/orders
-// The name and price of each item are copied from the menu item, so the order keeps what the customer paid.
+
 export const placeOrder = async (req, res) => {
   const body = req.body || {};
 
@@ -58,7 +56,6 @@ export const placeOrder = async (req, res) => {
   res.status(201).json({ success: true, data: order });
 };
 
-// GET /api/orders?status=pending&restaurant=<id>&sort=-createdAt
 export const listOrders = async (req, res) => {
   const filter = {};
   if (req.query.status) filter.status = req.query.status;
@@ -70,7 +67,7 @@ export const listOrders = async (req, res) => {
   res.json({ success: true, count: orders.length, data: orders });
 };
 
-// GET /api/orders/:id
+
 export const getOrder = async (req, res) => {
   const order = await findOrderOr404(req.params.id);
   res.json({ success: true, data: order });

@@ -13,7 +13,7 @@ const refreshRestaurantRating = async (restaurantId) => {
   await Restaurant.findByIdAndUpdate(restaurantId, { rating });
 };
 
-// GET /api/restaurants/:restaurantId/reviews
+
 export const listRestaurantReviews = async (req, res) => {
   const restaurant = await Restaurant.findById(req.params.restaurantId);
   if (!restaurant) throw httpError(404, "Restaurant not found");
