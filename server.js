@@ -12,6 +12,13 @@ import menuItemRoutes from './routes/menuItemRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
 import driverRoutes from './routes/driverRoutes.js';
+import authRouter from './routes/authRoutes.js';
+import requireAuth from './middleware/auth.js';
+
+if (!process.env.JWT_SECRET) {
+  console.error('JWT_SECRET is missing. Add it to your .env file (see .env.example).');
+  process.exit(1);
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -25,6 +32,12 @@ app.use(logger);
 app.get('/api/health', (req, res) => {
   res.json({ success: true, data: 'API is running' });
 });
+
+// Public: register and log in
+app.use('/api/auth', authRouter);
+
+// Everything below this line needs a valid token
+app.use('/api', requireAuth);
 
 // API routes
 app.use('/api/restaurants', restaurantRoutes);
