@@ -1,4 +1,4 @@
-import Order from '../models/Order.js';
+import Order, { CANCEL_REASONS } from '../models/Order.js';
 import Restaurant from '../models/Restaurant.js';
 import MenuItem from '../models/MenuItem.js';
 import Driver from '../models/Driver.js';
@@ -26,6 +26,10 @@ export const placeOrder = async (req, res) => {
   if (!restaurant) throw httpError(404, 'Restaurant not found');
   if (!restaurant.isOpen) throw httpError(400, 'Restaurant is closed');
 
+  // 8 to 15 digits, optional leading +; spaces and dashes are allowed
+  const phoneDigits = String(body.customerPhone || '').replace(/[\s-]/g, '');
+  if (!/^\+?\d{8,15}$/.test(phoneDigits)) throw httpError(400, 'Enter a valid phone number');
+
   const requested = Array.isArray(body.items) ? body.items : [];
   const items = [];
 
@@ -48,10 +52,21 @@ export const placeOrder = async (req, res) => {
   }
 
   const order = await Order.create({
-    ...pick(body, ['customerName', 'customerPhone']),
+    ...pick(body, ['customerName', 'customerPhone', 'orderType', 'deliveryAddress']),
+    user: req.user.id,
     restaurant: restaurant._id,
     items,
   });
+
+  // give delivery orders a free driver right away (pick-up orders need none)
+  if (order.orderType === 'delivery') {
+    const driver = await Driver.findOneAndUpdate({ isAvailable: true }, { isAvailable: false });
+    if (driver) {
+      order.driver = driver._id;
+      await order.save();
+      await order.populate('driver', 'name phone vehicle');
+    }
+  }
 
   res.status(201).json({ success: true, data: order });
 };
@@ -60,10 +75,16 @@ export const listOrders = async (req, res) => {
   const filter = {};
   if (req.query.status) filter.status = req.query.status;
   if (req.query.restaurant) filter.restaurant = req.query.restaurant;
+  if (req.query.mine === 'true') {
+    filter.user = req.user.id;
+    filter.hiddenByCustomer = { $ne: true };
+  }
 
   const sort = parseSort(req.query.sort, ['createdAt', 'total', 'status'], { createdAt: -1 });
 
-  const orders = await Order.find(filter).sort(sort);
+  const query = Order.find(filter).sort(sort);
+  query.populate('driver', 'name phone vehicle');
+  const orders = await query;
   res.json({ success: true, count: orders.length, data: orders });
 };
 
@@ -88,6 +109,39 @@ export const updateOrderStatus = async (req, res) => {
   res.json({ success: true, data: order });
 };
 
+// Customer removes a finished order from their own list (the record itself is kept)
+export const hideOrder = async (req, res) => {
+  const order = await findOrderOr404(req.params.id);
+  if (String(order.user) !== req.user.id) throw httpError(403, 'You can only remove your own orders');
+  if (!isFinal(order.status)) throw httpError(400, 'Only delivered or cancelled orders can be removed');
+
+  order.hiddenByCustomer = true;
+  await order.save();
+
+  res.json({ success: true, data: order });
+};
+
+// Customer cancels their own order, with a reason. Only allowed before the restaurant starts preparing it.
+export const cancelOrder = async (req, res) => {
+  const order = await findOrderOr404(req.params.id);
+  if (String(order.user) !== req.user.id) throw httpError(403, 'You can only cancel your own orders');
+  if (order.status !== 'pending') throw httpError(400, 'This order can no longer be cancelled');
+
+  const reason = req.body?.reason;
+  const note = String(req.body?.note || '').trim().slice(0, 300);
+  if (!CANCEL_REASONS.includes(reason)) throw httpError(400, 'Choose a reason for cancelling');
+  if (reason === 'other' && !note) throw httpError(400, 'Please describe the reason');
+
+  order.status = 'cancelled';
+  order.cancelReason = reason;
+  order.cancelNote = note;
+  await order.save();
+
+  await releaseDriver(order.driver);
+
+  res.json({ success: true, data: order });
+};
+
 export const assignDriver = async (req, res) => {
   const order = await findOrderOr404(req.params.id);
   const driverId = req.body?.driver;
@@ -95,6 +149,7 @@ export const assignDriver = async (req, res) => {
   if (!driverId) throw httpError(400, 'driver is required');
   if (isFinal(order.status)) throw httpError(400, `Order is already ${order.status}`);
 
+  if (order.orderType === 'pickup') throw httpError(400, 'Pick-up orders do not need a driver');
   const driver = await Driver.findById(driverId);
   if (!driver) throw httpError(404, 'Driver not found');
 

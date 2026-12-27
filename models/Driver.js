@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import requireAdmin from '../middleware/requireAdmin.js';
 const driverSchema = new mongoose.Schema(
   {
     name: {

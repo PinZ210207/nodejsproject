@@ -7,9 +7,15 @@ import {
   deleteRestaurant,
 } from '../controllers/restaurantController.js';
 
+import requireAdmin from '../middleware/requireAdmin.js';
+
 const router = Router();
 
-router.route('/').get(listRestaurants).post(createRestaurant);
-router.route('/:id').get(getRestaurant).put(replaceRestaurant).delete(deleteRestaurant);
+router.route('/').get(listRestaurants).post(requireAdmin, createRestaurant);
+router
+  .route('/:id')
+  .get(getRestaurant)
+  .put(requireAdmin, replaceRestaurant)
+  .delete(requireAdmin, deleteRestaurant);
 
 export default router;

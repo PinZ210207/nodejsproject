@@ -7,9 +7,16 @@ import {
   deleteMenuItem,
 } from '../controllers/menuItemController.js';
 
+import requireAdmin from '../middleware/requireAdmin.js';
+
 const router = Router();
 
-router.route('/').get(listMenuItems).post(createMenuItem);
-router.route('/:id').get(getMenuItem).patch(updateMenuItem).delete(deleteMenuItem);
+// Anyone can read the menu; only admins change it
+router.route('/').get(listMenuItems).post(requireAdmin, createMenuItem);
+router
+  .route('/:id')
+  .get(getMenuItem)
+  .patch(requireAdmin, updateMenuItem)
+  .delete(requireAdmin, deleteMenuItem);
 
 export default router;
